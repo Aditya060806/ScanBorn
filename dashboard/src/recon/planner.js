@@ -8,8 +8,8 @@
    reason about. Obstacles are inflated by a clearance radius; the graph's nodes are the
    start, the goal, and every obstacle corner not swallowed by a neighbouring obstacle's
    own inflation; an edge exists between two nodes only if the straight line between them
-   doesn't cut through any inflated obstacle. Dijkstra over that graph is the shortest
-   collision-free route. */
+   doesn't cut through any inflated obstacle. A* uses straight-line distance as its
+   heuristic. Heap-based Dijkstra is available for comparison. */
 
 function inflate(prop, pad) {
   return {
@@ -36,77 +36,102 @@ function pointInBox(p, box, eps = 1e-6) {
   return p[0] > box.x0 + eps && p[0] < box.x1 - eps && p[1] > box.y0 + eps && p[1] < box.y1 - eps;
 }
 
-function cross(a, b, c) {
-  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-}
-
-/** True if open segments p1-p2 and p3-p4 cross. Collinear/touching segments (a route
-    grazing an obstacle's edge, exactly the tangent line a real planner would take) count
-    as clear, not blocked. */
-function segmentsCross(p1, p2, p3, p4) {
-  const d1 = cross(p3, p4, p1);
-  const d2 = cross(p3, p4, p2);
-  const d3 = cross(p1, p2, p3);
-  const d4 = cross(p1, p2, p4);
-  return (d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0) ? ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) : false;
-}
-
-/** True if segment a-b passes through box's interior — either endpoint lands inside it,
-    or the segment crosses one of its four edges. */
+/** Intersect the segment's parameter range with the open interior on both axes.
+    Boundary-only contact is allowed because padding already models clearance. */
 function segmentHitsBox(a, b, box) {
-  if (pointInBox(a, box) || pointInBox(b, box)) return true;
-  const [c0, c1, c2, c3] = corners(box);
-  return (
-    segmentsCross(a, b, c0, c1) ||
-    segmentsCross(a, b, c1, c2) ||
-    segmentsCross(a, b, c2, c3) ||
-    segmentsCross(a, b, c3, c0)
-  );
+  let enter = 0;
+  let leave = 1;
+  for (const [axis, min, max] of [[0, box.x0, box.x1], [1, box.y0, box.y1]]) {
+    const delta = b[axis] - a[axis];
+    if (delta === 0) {
+      if (a[axis] <= min || a[axis] >= max) return false;
+      continue;
+    }
+    const t1 = (min - a[axis]) / delta;
+    const t2 = (max - a[axis]) / delta;
+    enter = Math.max(enter, Math.min(t1, t2));
+    leave = Math.min(leave, Math.max(t1, t2));
+    if (enter >= leave) return false;
+  }
+  return true;
 }
 
 function dist(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-/** Small O(n^2) Dijkstra — the graph never has more than a couple dozen nodes for a
-    scene with a handful of props, so there's nothing to optimize here. */
-function shortestPath(nodes, adj, startIdx, goalIdx) {
-  const d = new Array(nodes.length).fill(Infinity);
-  const prev = new Array(nodes.length).fill(-1);
-  const seen = new Array(nodes.length).fill(false);
-  d[startIdx] = 0;
-  for (let iter = 0; iter < nodes.length; iter++) {
-    let u = -1;
-    let best = Infinity;
-    for (let i = 0; i < nodes.length; i++) {
-      if (!seen[i] && d[i] < best) {
-        best = d[i];
-        u = i;
-      }
+class MinHeap {
+  entries = [];
+
+  push(entry) {
+    const items = this.entries;
+    let i = items.length;
+    items.push(entry);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (items[parent].priority <= entry.priority) break;
+      items[i] = items[parent];
+      i = parent;
     }
-    if (u === -1 || u === goalIdx) break;
-    seen[u] = true;
-    for (const [v, w] of adj[u]) {
-      const nd = d[u] + w;
-      if (nd < d[v]) {
-        d[v] = nd;
-        prev[v] = u;
-      }
+    items[i] = entry;
+  }
+
+  pop() {
+    const items = this.entries;
+    const first = items[0];
+    const last = items.pop();
+    if (!items.length) return first;
+    let i = 0;
+    while (2 * i + 1 < items.length) {
+      let child = 2 * i + 1;
+      if (child + 1 < items.length && items[child + 1].priority < items[child].priority) child++;
+      if (last.priority <= items[child].priority) break;
+      items[i] = items[child];
+      i = child;
+    }
+    items[i] = last;
+    return first;
+  }
+}
+
+function shortestPath(nodes, neighbors, startIdx, goalIdx, heuristic) {
+  const costs = new Array(nodes.length).fill(Infinity);
+  const prev = new Array(nodes.length).fill(-1);
+  const frontier = new MinHeap();
+  let expanded = 0;
+  const enqueue = (node, cost) => frontier.push({
+    node, cost, priority: cost + heuristic(nodes[node], nodes[goalIdx]),
+  });
+  costs[startIdx] = 0;
+  enqueue(startIdx, 0);
+  while (frontier.entries.length) {
+    const { node, cost } = frontier.pop();
+    if (cost !== costs[node]) continue;
+    expanded++;
+    if (node === goalIdx) {
+      const route = [];
+      for (let i = node; i !== -1; i = prev[i]) route.push(nodes[i]);
+      return { route: route.reverse(), expanded };
+    }
+    for (const [next, weight] of neighbors(node)) {
+      const candidate = cost + weight;
+      if (candidate >= costs[next]) continue;
+      costs[next] = candidate;
+      prev[next] = node;
+      enqueue(next, candidate);
     }
   }
-  if (d[goalIdx] === Infinity) return null;
-  const path = [];
-  for (let cur = goalIdx; cur !== -1; cur = prev[cur]) path.unshift(cur);
-  return path.map((i) => nodes[i]);
+  return { route: [], expanded };
 }
 
 /** planRoute(start, goal, props) -> { route, direct, blocked }
     - direct: the straight [start, goal] line the robot would take with no obstacles.
     - blocked: the props whose inflated footprint the direct line actually crosses,
       nearest-first, each with the straight-line distance from start.
-    - route: the shortest collision-free polyline from start to goal. Equals `direct`
-      when nothing is in the way. */
-export function planRoute(start, goal, props, { padding = 0.35, exclude = ["robot"] } = {}) {
+    - route: the shortest collision-free polyline in the graph. Empty when unreachable.
+    - expanded: how many graph nodes the search settled. */
+export function planRoute(start, goal, props, { padding = 0.35, exclude = ["robot"], algorithm = "astar" } = {}) {
+  if (algorithm !== "astar" && algorithm !== "dijkstra") throw new RangeError("Unknown search algorithm");
   const obstacles = props.filter((p) => !exclude.includes(p.label)).map((p) => inflate(p, padding));
 
   const blocked = obstacles
@@ -115,7 +140,7 @@ export function planRoute(start, goal, props, { padding = 0.35, exclude = ["robo
     .sort((a, b) => a.dist - b.dist);
 
   if (blocked.length === 0) {
-    return { route: [start, goal], direct: [start, goal], blocked: [] };
+    return { route: [start, goal], direct: [start, goal], blocked: [], expanded: 0 };
   }
 
   const nodes = [start];
@@ -130,18 +155,16 @@ export function planRoute(start, goal, props, { padding = 0.35, exclude = ["robo
   nodes.push(goal);
   const goalIdx = nodes.length - 1;
 
-  const adj = nodes.map(() => []);
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
+  function* neighbors(i) {
+    for (let j = 0; j < nodes.length; j++) {
+      if (i === j) continue;
       const clear = !obstacles.some((box) => segmentHitsBox(nodes[i], nodes[j], box));
       if (clear) {
-        const w = dist(nodes[i], nodes[j]);
-        adj[i].push([j, w]);
-        adj[j].push([i, w]);
+        yield [j, dist(nodes[i], nodes[j])];
       }
     }
   }
 
-  const route = shortestPath(nodes, adj, 0, goalIdx) || [start, goal];
-  return { route, direct: [start, goal], blocked };
+  const result = shortestPath(nodes, neighbors, 0, goalIdx, algorithm === "astar" ? dist : () => 0);
+  return { ...result, direct: [start, goal], blocked };
 }

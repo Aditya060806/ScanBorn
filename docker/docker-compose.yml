@@ -14,6 +14,8 @@ services:
     ports:
       - "8000:8000"
       - "5005:5005/udp"
+    environment:
+      SCANBORN_TELEMETRY_HOST: "0.0.0.0"
     volumes:
       - scanborn_data:/data
 

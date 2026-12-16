@@ -65,7 +65,7 @@ export const PLAN_LOG = [
   `${"SENSING".padEnd(LOG_LABEL_WIDTH)}…`,
   ...BLOCKED.map(({ prop, dist }) => `${"OBSTACLE".padEnd(LOG_LABEL_WIDTH)}${prop.label} · ${dist.toFixed(1)}m`),
   `${"REPLANNING".padEnd(LOG_LABEL_WIDTH)}…`,
-  `${"ROUTE".padEnd(LOG_LABEL_WIDTH)}clear`,
+  `${"ROUTE".padEnd(LOG_LABEL_WIDTH)}${PATH.length ? "clear" : "unreachable"}`,
 ];
 
 // Phase 4's ("Train") timeline, t in 0..1: the direct line appears, sensing cycles
@@ -293,6 +293,7 @@ export function createScene(canvas) {
   content.add(pathLine);
 
   function updatePathVertices(tFrac) {
+    if (PATH.length < 2) return;
     const span = (PATH.length - 1) * clamp(tFrac, 0, 1);
     const verts = [PATH[0]];
     for (let i = 1; i < PATH.length; i++) {
@@ -391,6 +392,7 @@ export function createScene(canvas) {
   const robotIndex = objects.indexOf(robotObj);
 
   function driveRobot(tFrac) {
+    if (PATH.length < 2) return;
     const span = (PATH.length - 1) * clamp(tFrac, 0, 1);
     const i = Math.min(PATH.length - 2, Math.floor(span));
     const k = span - i;
@@ -669,7 +671,7 @@ export function createScene(canvas) {
         }
 
         if (t >= DRAW_START) {
-          pathLine.visible = true;
+          pathLine.visible = PATH.length > 1;
           updatePathVertices(clamp((t - DRAW_START) / (1 - DRAW_START), 0, 1));
         } else {
           pathLine.visible = false;
@@ -678,12 +680,12 @@ export function createScene(canvas) {
         ghostLine.visible = false;
         senseRing.visible = false;
         senseRay.visible = false;
-        pathLine.visible = true;
+        pathLine.visible = PATH.length > 1;
         updatePathVertices(clamp((t - 0.15) / 0.85, 0, 1));
       }
       planAlphas = planLogAlphas(t);
     } else if (phase === 5) {
-      pathLine.visible = true;
+      pathLine.visible = PATH.length > 1;
       updatePathVertices(1);
       ghostLine.visible = false;
       senseRing.visible = false;

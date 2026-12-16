@@ -109,7 +109,8 @@ class DeploymentRegistry:
                 port = (self._port_setting if self._port_setting is not None
                         else int(os.environ.get("SCANBORN_TELEMETRY_PORT", "5005")))
                 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                sock.bind(("0.0.0.0", port))
+                bind_host = os.environ.get("SCANBORN_TELEMETRY_HOST", "127.0.0.1")
+                sock.bind((bind_host, port))
                 sock.settimeout(0.2)
                 self._sock = sock
                 # A fresh stop event per bind, so the registry can listen again after close().

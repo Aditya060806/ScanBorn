@@ -430,7 +430,7 @@ python -m uvicorn orchestrator.service:app --port 8000
 
 Open `http://localhost:8000/docs`. Default storage: `data/scanborn.db` and artifacts in `data/`. Set `SCANBORN_DB` and `SCANBORN_DATA` to isolate experiments.
 
-For phone/rover access, add `--host 0.0.0.0`, use the computer's LAN address and allow HTTP 8000 / telemetry UDP 5005 through the local firewall. **Use a trusted private network:** the rover protocol has no authentication. Session IDs prevent stale-session confusion, not unauthorized access. Public hosting requires additional security work.
+For phone/rover access, add `--host 0.0.0.0` to the HTTP server and set `SCANBORN_TELEMETRY_HOST` to the computer's LAN address for UDP. The UDP receiver listens on loopback by default. Allow HTTP 8000 and telemetry UDP 5005 through the local firewall. Docker Compose sets the UDP bind for its published port. **Use a trusted private network:** the rover protocol has no authentication. Session IDs prevent stale-session confusion, not unauthorized access. Public hosting requires additional security work.
 
 ### 2. Dashboard
 
