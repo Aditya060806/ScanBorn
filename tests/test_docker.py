@@ -61,5 +61,8 @@ def test_compose_runs_only_the_orchestrator_and_sets_no_unread_variables():
     with open(COMPOSE, encoding="utf-8") as f:
         services = yaml.safe_load(f)["services"]
     assert list(services) == ["orchestrator"]
-    # CAPTURE_URL / SEMANTIC_URL were set here and read by nothing.
-    assert "environment" not in services["orchestrator"]
+    # The receiver defaults to loopback. Docker needs the container interface
+    # for the published UDP port. Keep unused service URL variables out.
+    assert services["orchestrator"]["environment"] == {
+        "SCANBORN_TELEMETRY_HOST": "0.0.0.0",
+    }
