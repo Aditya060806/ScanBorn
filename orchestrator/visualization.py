@@ -123,13 +123,35 @@ def geometry(mesh_id: str, level: int):
         })
 
 
+_PAGE_QUERIES = {
+    "scans": (
+        "SELECT * FROM scans ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT COUNT(*) FROM scans",
+    ),
+    "twins": (
+        "SELECT * FROM twins ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT COUNT(*) FROM twins",
+    ),
+    "robots": (
+        "SELECT * FROM robots ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT COUNT(*) FROM robots",
+    ),
+    "missions": (
+        "SELECT * FROM missions ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT COUNT(*) FROM missions",
+    ),
+    "deployments": (
+        "SELECT * FROM deployments ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+        "SELECT COUNT(*) FROM deployments",
+    ),
+}
+
+
 def page(table, limit, offset):
-    # Table names come exclusively from the five route definitions below.
+    rows_query, count_query = _PAGE_QUERIES[table]
     with connection() as conn:
-        rows = conn.execute(f"SELECT * FROM {table} "
-                            "ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
-                            (limit, offset)).fetchall()
-        total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        rows = conn.execute(rows_query, (limit, offset)).fetchall()
+        total = conn.execute(count_query).fetchone()[0]
         items = [{k: row[k] for k in row.keys() if not k.endswith("_url")} for row in rows]
         return {"items": items, "total": total, "limit": limit, "offset": offset,
                 "next_offset": offset + limit if offset + limit < total else None}
